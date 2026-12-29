@@ -25,7 +25,9 @@ import {
   FolderKanban,
   Zap,
   Calendar,
-  MapPin
+  MapPin,
+  Share2,
+  Image as ImageIcon
 } from 'lucide-react';
 
 const STORAGE_KEY = 'optcg_arena_space_black_v4';
@@ -834,6 +836,211 @@ export default function App() {
       }
       return { ...t, top8Bracket: next, status: nextStatus };
     });
+  };
+
+  // Gerar e compartilhar imagem da tabela de classificação (Canvas nativo, zero dependências)
+  const handleShareStandingsImage = async () => {
+    if (!activeTournament || standings.length === 0) {
+      showToast('Não há jogadores na classificação para gerar imagem.', 'error');
+      return;
+    }
+
+    const rowHeight = 58;
+    const headerHeight = 165;
+    const tableHeaderHeight = 46;
+    const footerHeight = 56;
+    const width = 1080;
+    const height = headerHeight + tableHeaderHeight + standings.length * rowHeight + footerHeight;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Fundo Space Black
+    ctx.fillStyle = '#0A0A0F';
+    ctx.fillRect(0, 0, width, height);
+
+    // Card principal
+    const pad = 32;
+    ctx.fillStyle = '#12121A';
+    ctx.strokeStyle = '#272735';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(pad, pad, width - pad * 2, height - pad * 2, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    // Faixa laranja superior
+    ctx.fillStyle = '#CC5500';
+    ctx.fillRect(pad + 1, pad + 1, width - pad * 2 - 2, 6);
+
+    // Cabeçalho
+    ctx.fillStyle = '#CC5500';
+    ctx.font = 'bold 16px "JetBrains Mono", monospace';
+    ctx.fillText('OPTCG ARENA  •  CLASSIFICAÇÃO', pad + 32, pad + 48);
+
+    ctx.fillStyle = '#F2EDE4';
+    ctx.font = 'bold 34px "Space Grotesk", sans-serif';
+    const title = activeTournament.config.name || 'Torneio OPTCG';
+    ctx.fillText(title.length > 42 ? title.slice(0, 42) + '…' : title, pad + 32, pad + 92);
+
+    const fmtLabel = getFormatMeta(activeTournament.config.format).label;
+    const stLabel = getStatusMeta(activeTournament.status).label;
+    ctx.fillStyle = '#B8B3A8';
+    ctx.font = '500 15px "JetBrains Mono", monospace';
+    ctx.fillText(
+      `${fmtLabel}  |  ${stLabel}  |  ${standings.length} JOGADORES  |  ${activeTournament.config.date || ''}`,
+      pad + 32,
+      pad + 124
+    );
+
+    // Cabeçalho da tabela
+    const thY = headerHeight;
+    ctx.fillStyle = '#1B1B26';
+    ctx.fillRect(pad + 16, thY, width - pad * 2 - 32, tableHeaderHeight);
+
+    ctx.fillStyle = '#8E887F';
+    ctx.font = 'bold 14px "JetBrains Mono", monospace';
+    ctx.fillText('POS', pad + 36, thY + 29);
+    ctx.fillText('JOGADOR', pad + 120, thY + 29);
+    ctx.textAlign = 'center';
+    ctx.fillText('PTS', width - 320, thY + 29);
+    ctx.fillText('V - E - D', width - 205, thY + 29);
+    ctx.fillText('OMW%', width - 95, thY + 29);
+    ctx.textAlign = 'left';
+
+    // Linhas
+    standings.forEach((s, idx) => {
+      const y = headerHeight + tableHeaderHeight + idx * rowHeight;
+      const isTop8 = idx < 8 && activeTournament.config.format === 'round_robin_top8';
+      const isUndefeated = s.losses === 0 && s.draws === 0 && s.wins > 0;
+
+      if (isTop8) {
+        ctx.fillStyle = 'rgba(92, 39, 0, 0.22)';
+        ctx.fillRect(pad + 16, y, width - pad * 2 - 32, rowHeight);
+      } else if (idx % 2 === 1) {
+        ctx.fillStyle = 'rgba(27, 27, 38, 0.35)';
+        ctx.fillRect(pad + 16, y, width - pad * 2 - 32, rowHeight);
+      }
+
+      // Divisor
+      ctx.strokeStyle = '#272735';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad + 16, y + rowHeight);
+      ctx.lineTo(width - pad - 16, y + rowHeight);
+      ctx.stroke();
+
+      // Badge POS
+      ctx.fillStyle = idx === 0 ? '#CC5500' : '#1B1B26';
+      ctx.beginPath();
+      ctx.roundRect(pad + 32, y + 12, 42, 34, 8);
+      ctx.fill();
+      if (idx !== 0) {
+        ctx.strokeStyle = '#3A3A4D';
+        ctx.stroke();
+      }
+      ctx.fillStyle = idx === 0 ? '#0A0A0F' : '#F2EDE4';
+      ctx.font = 'bold 15px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${idx + 1}º`, pad + 53, y + 34);
+      ctx.textAlign = 'left';
+
+      // Nick e Nome
+      ctx.fillStyle = '#F2EDE4';
+      ctx.font = 'bold 19px "Space Grotesk", sans-serif';
+      const nickText = s.nick.length > 26 ? s.nick.slice(0, 26) + '…' : s.nick;
+      ctx.fillText(nickText, pad + 120, y + 28);
+
+      let badgeX = pad + 120 + ctx.measureText(nickText).width + 12;
+      if (isTop8) {
+        ctx.fillStyle = 'rgba(92, 39, 0, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(badgeX, y + 11, 56, 20, 4);
+        ctx.fill();
+        ctx.fillStyle = '#FF9A5C';
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.fillText('TOP 8', badgeX + 10, y + 25);
+        badgeX += 64;
+      }
+      if (isUndefeated) {
+        ctx.fillStyle = 'rgba(61, 220, 151, 0.18)';
+        ctx.beginPath();
+        ctx.roundRect(badgeX, y + 11, 42, 20, 4);
+        ctx.fill();
+        ctx.fillStyle = '#3DDC97';
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.fillText('X-0', badgeX + 10, y + 25);
+      }
+
+      ctx.fillStyle = '#8E887F';
+      ctx.font = '400 13px "Space Grotesk", sans-serif';
+      ctx.fillText(s.name, pad + 120, y + 46);
+
+      // Pontos, V-E-D, OMW%
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#E87A33';
+      ctx.font = 'bold 20px "JetBrains Mono", monospace';
+      ctx.fillText(String(s.points), width - 320, y + 35);
+
+      ctx.fillStyle = '#B8B3A8';
+      ctx.font = '600 16px "JetBrains Mono", monospace';
+      ctx.fillText(`${s.wins} - ${s.draws} - ${s.losses}`, width - 205, y + 35);
+
+      ctx.fillStyle = '#F2EDE4';
+      ctx.font = '600 16px "JetBrains Mono", monospace';
+      ctx.fillText(`${(s.omwPct * 100).toFixed(1)}%`, width - 95, y + 35);
+      ctx.textAlign = 'left';
+    });
+
+    // Rodapé
+    ctx.fillStyle = '#8E887F';
+    ctx.font = '500 12px "JetBrains Mono", monospace';
+    ctx.fillText(
+      `Gerado em ${new Date().toLocaleString('pt-BR')}  •  OPTCG Arena`,
+      pad + 32,
+      height - pad - 14
+    );
+
+    const safeName = (activeTournament.config.name || 'classificacao-optcg')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-');
+    const fileName = `tabela-${safeName}.png`;
+
+    canvas.toBlob(async (blob) => {
+      if (!blob) {
+        showToast('Erro ao gerar imagem da tabela.', 'error');
+        return;
+      }
+
+      const file = new File([blob], fileName, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            title: `Classificação — ${activeTournament.config.name}`,
+            text: `Confira a tabela atualizada de ${activeTournament.config.name}!`,
+            files: [file]
+          });
+          showToast('Imagem compartilhada!', 'success');
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+
+      // Fallback: download direto da imagem PNG
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Imagem da tabela baixada em PNG!', 'success');
+    }, 'image/png');
   };
 
   return (
@@ -1691,7 +1898,23 @@ export default function App() {
             )}
 
             {manageTab === 'standings' && (
-              <div className="p-5 rounded-xl bg-[#12121A] border border-[#272735] overflow-x-auto">
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-mono-tech text-xs font-bold uppercase tracking-wider text-[#E87A33]">
+                      Classificação Geral ({standings.length} jogadores)
+                    </h2>
+                  </div>
+                  <button
+                    onClick={handleShareStandingsImage}
+                    disabled={standings.length === 0}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-md font-mono-tech text-xs font-bold uppercase tracking-wider bg-[#CC5500] hover:bg-[#E87A33] active:bg-[#A84600] text-[#0A0A0F] transition-colors disabled:opacity-40"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Compartilhar Tabela (Imagem)
+                  </button>
+                </div>
+                <div className="p-5 rounded-xl bg-[#12121A] border border-[#272735] overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-[#272735] font-mono-tech text-[11px] uppercase tracking-wider text-[#8E887F]">
@@ -1749,6 +1972,7 @@ export default function App() {
                     })}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
 
