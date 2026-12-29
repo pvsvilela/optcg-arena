@@ -66,7 +66,6 @@ const createEmptyConfig = () => ({
   date: new Date().toISOString().slice(0, 10),
   time: '19:30',
   location: 'Loja Local / Presencial',
-  maxPlayers: 16,
   format: 'round_robin_top8', // 'elimination' | 'swiss' | 'round_robin_top8'
   requireDeck: true,
   maxDecksPerPlayer: 1,
@@ -529,8 +528,7 @@ export default function App() {
         date: new Date().toISOString().slice(0, 10),
         time: '20:00',
         location: 'Arena Vila Mariana',
-        maxPlayers: 16,
-        format: newConfig.format || 'round_robin_top8',
+              format: newConfig.format || 'round_robin_top8',
         requireDeck: true,
         maxDecksPerPlayer: 1,
         hideDecksUntilTop8: true
@@ -661,10 +659,6 @@ export default function App() {
     if (!activeTournament) return;
     if (activeTournament.status !== 'registration') {
       showToast('Inscrições encerradas para este torneio.', 'error');
-      return;
-    }
-    if (activeTournament.players.length >= activeTournament.config.maxPlayers) {
-      showToast('Limite máximo de jogadores atingido.', 'error');
       return;
     }
     if (!newPlayerName.trim() || !newPlayerNick.trim()) {
@@ -1459,7 +1453,7 @@ export default function App() {
                 <div className="lg:col-span-2 p-5 rounded-xl bg-[#12121A] border border-[#272735]">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <h2 className="font-mono-tech text-xs font-bold uppercase tracking-wider text-[#F2EDE4]">
-                      Participantes ({activeTournament.players.length}/{activeTournament.config.maxPlayers})
+                      Participantes ({activeTournament.players.length})
                     </h2>
                     <button
                       onClick={() => setRevealDecksOverride((v) => !v)}
