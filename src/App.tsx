@@ -27,7 +27,8 @@ import {
   Calendar,
   MapPin,
   Share2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Search
 } from 'lucide-react';
 
 const STORAGE_KEY = 'optcg_arena_space_black_v4';
@@ -367,6 +368,8 @@ export default function App() {
   const [newPlayerName, setNewPlayerName] = useState('');
   const [newPlayerNick, setNewPlayerNick] = useState('');
   const [newPlayerDecks, setNewPlayerDecks] = useState([{ leader: OPTCG_LEADERS[0].name, code: '' }]);
+  const [reportViewMode, setReportViewMode] = useState('round'); // 'round' | 'player'
+  const [selectedReportPlayerId, setSelectedReportPlayerId] = useState('');
 
   // 1. Hidratação completa da sessão no localStorage
   useEffect(() => {
@@ -474,6 +477,18 @@ export default function App() {
     const s = (sec % 60).toString().padStart(2, '0');
     return `${m}:${s}`;
   };
+
+  // Mantém o jogador selecionado no filtro "Por Jogador" sempre válido
+  useEffect(() => {
+    if (!activeTournament || activeTournament.players.length === 0) {
+      setSelectedReportPlayerId('');
+      return;
+    }
+    const exists = activeTournament.players.some((p) => String(p.id) === String(selectedReportPlayerId));
+    if (!exists) {
+      setSelectedReportPlayerId(String(activeTournament.players[0].id));
+    }
+  }, [activeTournament?.id, activeTournament?.players, selectedReportPlayerId]);
 
   const updateActiveTournament = (updater) => {
     setTournaments((prev) =>
@@ -1546,19 +1561,19 @@ export default function App() {
 
             <div className="flex overflow-x-auto gap-2 border-b border-[#272735] pb-3">
               {[
-                { id: 'players', label: `Jogadores & Decks (${activeTournament.players.length})`, icon: Users },
-                { id: 'rounds', label: `Rodadas (${activeTournament.rounds.length})`, icon: Swords },
-                { id: 'standings', label: 'Classificação', icon: ScrollText },
-                { id: 'bracket', label: 'Chaveamento / Bracket', icon: Trophy }
+                { id: 'players', label: `Jogadores & Decks (${activeTournament.players.length})`, icon: Users, onClick: () => setManageTab('players'), active: manageTab === 'players' },
+                { id: 'rounds', label: `Rodadas (${activeTournament.rounds.length})`, icon: Swords, onClick: () => { setManageTab('rounds'); setReportViewMode('round'); }, active: manageTab === 'rounds' && reportViewMode === 'round' },
+                { id: 'rounds_player', label: 'Reportar por Jogador', icon: Search, onClick: () => { setManageTab('rounds'); setReportViewMode('player'); }, active: manageTab === 'rounds' && reportViewMode === 'player' },
+                { id: 'standings', label: 'Classificação', icon: ScrollText, onClick: () => setManageTab('standings'), active: manageTab === 'standings' },
+                { id: 'bracket', label: 'Chaveamento / Bracket', icon: Trophy, onClick: () => setManageTab('bracket'), active: manageTab === 'bracket' }
               ].map((tab) => {
                 const Icon = tab.icon;
-                const active = manageTab === tab.id;
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => setManageTab(tab.id)}
+                    onClick={tab.onClick}
                     className={`flex items-center gap-2 px-4 py-2 rounded-md font-mono-tech text-xs font-semibold uppercase tracking-wider whitespace-nowrap border transition-colors ${
-                      active
+                      tab.active
                         ? 'bg-[#1B1B26] text-[#F2EDE4] border-[#CC5500]'
                         : 'bg-[#12121A] text-[#8E887F] border-[#272735] hover:text-[#F2EDE4] hover:border-[#3A3A4D]'
                     }`}
@@ -1764,134 +1779,287 @@ export default function App() {
                   </div>
                 ) : (
                   <>
-                    <div className="p-4 rounded-xl bg-[#12121A] border border-[#272735] flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 overflow-x-auto">
-                        {activeTournament.rounds.map((r, idx) => {
-                          const done = r.matches.every((m) => Boolean(m.result));
+                    {/* Barra de modo de visualização + ações */}
+                    <div className="p-4 rounded-xl bg-[#12121A] border border-[#272735] flex flex-col gap-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="inline-flex p-1 rounded-lg bg-[#1B1B26] border border-[#272735]">
+                          <button
+                            onClick={() => setReportViewMode('round')}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-mono-tech text-xs font-bold uppercase tracking-wider transition-colors ${
+                              reportViewMode === 'round'
+                                ? 'bg-[#CC5500] text-[#0A0A0F]'
+                                : 'text-[#B8B3A8] hover:text-[#F2EDE4]'
+                            }`}
+                          >
+                            <Swords className="w-3.5 h-3.5" />
+                            Por Rodada
+                          </button>
+                          <button
+                            onClick={() => setReportViewMode('player')}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-mono-tech text-xs font-bold uppercase tracking-wider transition-colors ${
+                              reportViewMode === 'player'
+                                ? 'bg-[#CC5500] text-[#0A0A0F]'
+                                : 'text-[#B8B3A8] hover:text-[#F2EDE4]'
+                            }`}
+                          >
+                            <Users className="w-3.5 h-3.5" />
+                            Por Jogador
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3">
+                          {activeTournament.status === 'running' && activeTournament.config.format === 'swiss' && (
+                            <>
+                              <span className="font-mono-tech text-xs uppercase tracking-wider text-[#B8B3A8]">
+                                Invictos (X-0): <strong className="text-[#E87A33]">{undefeatedPlayers.length}</strong>
+                              </span>
+                              <button
+                                onClick={handleNextSwissRound}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#CC5500] hover:bg-[#E87A33] text-[#0A0A0F] font-mono-tech text-xs font-bold uppercase tracking-wider"
+                              >
+                                {undefeatedPlayers.length <= 1 ? 'Finalizar Suíço' : 'Próxima Rodada'}
+                                <ChevronRight className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+
+                          {activeTournament.status === 'running' &&
+                            activeTournament.config.format === 'round_robin_top8' &&
+                            allMatchesReported && (
+                              <button
+                                onClick={handleCutToTop8}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#CC5500] hover:bg-[#E87A33] text-[#0A0A0F] font-mono-tech text-xs font-bold uppercase tracking-wider"
+                              >
+                                <Trophy className="w-4 h-4" />
+                                Gerar Corte Top 8
+                              </button>
+                            )}
+                        </div>
+                      </div>
+
+                      {reportViewMode === 'round' ? (
+                        <div className="flex items-center gap-2 overflow-x-auto pt-3 border-t border-[#272735]">
+                          {activeTournament.rounds.map((r, idx) => {
+                            const done = r.matches.every((m) => Boolean(m.result));
+                            return (
+                              <button
+                                key={r.number}
+                                onClick={() =>
+                                  updateActiveTournament((t) => ({ ...t, currentRoundIndex: idx }))
+                                }
+                                className={`px-3 py-1.5 rounded-md font-mono-tech text-xs font-bold uppercase tracking-wider border whitespace-nowrap ${
+                                  activeTournament.currentRoundIndex === idx
+                                    ? 'bg-[#CC5500] text-[#0A0A0F] border-[#CC5500]'
+                                    : done
+                                    ? 'bg-[#3DDC97]/10 text-[#3DDC97] border-[#3DDC97]/40'
+                                    : 'bg-[#1B1B26] text-[#B8B3A8] border-[#272735]'
+                                }`}
+                              >
+                                R{r.number} {done ? '✓' : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-3 border-t border-[#272735]">
+                          <label className="font-mono-tech text-[11px] uppercase tracking-wider text-[#8E887F] whitespace-nowrap">
+                            Selecionar Jogador:
+                          </label>
+                          <select
+                            value={selectedReportPlayerId}
+                            onChange={(e) => setSelectedReportPlayerId(e.target.value)}
+                            className="flex-1 max-w-md px-3 py-2 rounded-lg bg-[#1B1B26] border border-[#3A3A4D] text-sm text-[#F2EDE4]"
+                          >
+                            {activeTournament.players.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.nick} ({p.name})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
+                    {reportViewMode === 'round' ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {activeTournament.rounds[activeTournament.currentRoundIndex]?.matches.map((m) => {
+                          const p1 = getPlayer(m.p1Id);
+                          const p2 = m.p2Id ? getPlayer(m.p2Id) : null;
                           return (
-                            <button
-                              key={r.number}
-                              onClick={() =>
-                                updateActiveTournament((t) => ({ ...t, currentRoundIndex: idx }))
-                              }
-                              className={`px-3 py-1.5 rounded-md font-mono-tech text-xs font-bold uppercase tracking-wider border whitespace-nowrap ${
-                                activeTournament.currentRoundIndex === idx
-                                  ? 'bg-[#CC5500] text-[#0A0A0F] border-[#CC5500]'
-                                  : done
-                                  ? 'bg-[#3DDC97]/10 text-[#3DDC97] border-[#3DDC97]/40'
-                                  : 'bg-[#1B1B26] text-[#B8B3A8] border-[#272735]'
-                              }`}
+                            <div
+                              key={m.id}
+                              className="p-4 rounded-xl bg-[#12121A] border border-[#272735] space-y-3"
                             >
-                              R{r.number} {done ? '✓' : ''}
-                            </button>
+                              <div className="flex items-center justify-between font-mono-tech text-[11px] uppercase tracking-wider">
+                                <span className="text-[#E87A33] font-bold">
+                                  {m.isBye ? 'BYE AUTOMÁTICO' : `MESA ${m.table}`}
+                                </span>
+                                {m.result && <span className="text-[#3DDC97]">REPORTADO ✓</span>}
+                              </div>
+                              <div className="grid grid-cols-3 items-center gap-2 text-center">
+                                <div
+                                  className={`p-2.5 rounded-lg border ${
+                                    m.result === 'p1'
+                                      ? 'bg-[#3DDC97]/10 border-[#3DDC97]'
+                                      : 'bg-[#1B1B26] border-[#272735]'
+                                  }`}
+                                >
+                                  <p className="font-bold text-sm text-[#F2EDE4] truncate">{p1?.nick || '---'}</p>
+                                </div>
+                                <div className="font-mono-tech text-xs text-[#8E887F] font-bold">VS</div>
+                                <div
+                                  className={`p-2.5 rounded-lg border ${
+                                    m.result === 'p2'
+                                      ? 'bg-[#3DDC97]/10 border-[#3DDC97]'
+                                      : 'bg-[#1B1B26] border-[#272735]'
+                                  }`}
+                                >
+                                  <p className="font-bold text-sm text-[#F2EDE4] truncate">
+                                    {m.isBye ? 'BYE (3 PTS)' : p2?.nick || '---'}
+                                  </p>
+                                </div>
+                              </div>
+                              {!m.isBye && (
+                                <div className="grid grid-cols-3 gap-2 font-mono-tech text-[11px] uppercase tracking-wider font-bold">
+                                  <button
+                                    onClick={() => reportMatchResult(activeTournament.currentRoundIndex, m.id, 'p1')}
+                                    className={`py-2 rounded-md border transition-colors ${
+                                      m.result === 'p1'
+                                        ? 'bg-[#3DDC97] text-[#0A0A0F] border-[#3DDC97]'
+                                        : 'bg-[#1B1B26] border-[#272735] text-[#B8B3A8] hover:border-[#3DDC97]'
+                                    }`}
+                                  >
+                                    Vitória P1
+                                  </button>
+                                  <button
+                                    onClick={() => reportMatchResult(activeTournament.currentRoundIndex, m.id, 'draw')}
+                                    className={`py-2 rounded-md border transition-colors ${
+                                      m.result === 'draw'
+                                        ? 'bg-[#E87A33] text-[#0A0A0F] border-[#E87A33]'
+                                        : 'bg-[#1B1B26] border-[#272735] text-[#B8B3A8] hover:border-[#E87A33]'
+                                    }`}
+                                  >
+                                    Empate
+                                  </button>
+                                  <button
+                                    onClick={() => reportMatchResult(activeTournament.currentRoundIndex, m.id, 'p2')}
+                                    className={`py-2 rounded-md border transition-colors ${
+                                      m.result === 'p2'
+                                        ? 'bg-[#3DDC97] text-[#0A0A0F] border-[#3DDC97]'
+                                        : 'bg-[#1B1B26] border-[#272735] text-[#B8B3A8] hover:border-[#3DDC97]'
+                                    }`}
+                                  >
+                                    Vitória P2
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           );
                         })}
                       </div>
-
-                      {activeTournament.status === 'running' && activeTournament.config.format === 'swiss' && (
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono-tech text-xs uppercase tracking-wider text-[#B8B3A8]">
-                            Invictos (X-0): <strong className="text-[#E87A33]">{undefeatedPlayers.length}</strong>
-                          </span>
-                          <button
-                            onClick={handleNextSwissRound}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#CC5500] hover:bg-[#E87A33] text-[#0A0A0F] font-mono-tech text-xs font-bold uppercase tracking-wider"
-                          >
-                            {undefeatedPlayers.length <= 1 ? 'Finalizar Suíço' : 'Próxima Rodada'}
-                            <ChevronRight className="w-4 h-4" />
-                          </button>
-                        </div>
-                      )}
-
-                      {activeTournament.status === 'running' &&
-                        activeTournament.config.format === 'round_robin_top8' &&
-                        allMatchesReported && (
-                          <button
-                            onClick={handleCutToTop8}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#CC5500] hover:bg-[#E87A33] text-[#0A0A0F] font-mono-tech text-xs font-bold uppercase tracking-wider"
-                          >
-                            <Trophy className="w-4 h-4" />
-                            Gerar Corte Top 8
-                          </button>
-                        )}
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {activeTournament.rounds[activeTournament.currentRoundIndex]?.matches.map((m) => {
-                        const p1 = getPlayer(m.p1Id);
-                        const p2 = m.p2Id ? getPlayer(m.p2Id) : null;
+                    ) : (
+                      (() => {
+                        const targetId = String(selectedReportPlayerId || activeTournament.players[0]?.id || '');
+                        const playerMatches = activeTournament.rounds.flatMap((r, rIdx) =>
+                          r.matches
+                            .filter(
+                              (m) =>
+                                String(m.p1Id) === targetId ||
+                                (m.p2Id && String(m.p2Id) === targetId)
+                            )
+                            .map((m) => ({ match: m, roundNumber: r.number, roundIndex: rIdx }))
+                        );
+                        if (playerMatches.length === 0) {
+                          return (
+                            <div className="p-10 rounded-xl bg-[#12121A] border border-dashed border-[#3A3A4D] text-center font-mono-tech text-xs uppercase tracking-wider text-[#8E887F]">
+                              Nenhuma partida encontrada para este jogador nas rodadas geradas.
+                            </div>
+                          );
+                        }
                         return (
-                          <div
-                            key={m.id}
-                            className="p-4 rounded-xl bg-[#12121A] border border-[#272735] space-y-3"
-                          >
-                            <div className="flex items-center justify-between font-mono-tech text-[11px] uppercase tracking-wider">
-                              <span className="text-[#E87A33] font-bold">
-                                {m.isBye ? 'BYE AUTOMÁTICO' : `MESA ${m.table}`}
-                              </span>
-                              {m.result && <span className="text-[#3DDC97]">REPORTADO ✓</span>}
-                            </div>
-                            <div className="grid grid-cols-3 items-center gap-2 text-center">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {playerMatches.map(({ match: m, roundNumber, roundIndex }) => {
+                            const p1 = getPlayer(m.p1Id);
+                            const p2 = m.p2Id ? getPlayer(m.p2Id) : null;
+                            return (
                               <div
-                                className={`p-2.5 rounded-lg border ${
-                                  m.result === 'p1'
-                                    ? 'bg-[#3DDC97]/10 border-[#3DDC97]'
-                                    : 'bg-[#1B1B26] border-[#272735]'
-                                }`}
+                                key={`${roundIndex}-${m.id}`}
+                                className="p-4 rounded-xl bg-[#12121A] border border-[#272735] space-y-3"
                               >
-                                <p className="font-bold text-sm text-[#F2EDE4] truncate">{p1?.nick || '---'}</p>
+                                <div className="flex items-center justify-between font-mono-tech text-[11px] uppercase tracking-wider">
+                                  <span className="text-[#E87A33] font-bold">
+                                    RODADA {roundNumber} • {m.isBye ? 'BYE AUTOMÁTICO' : `MESA ${m.table}`}
+                                  </span>
+                                  {m.result ? (
+                                    <span className="text-[#3DDC97]">REPORTADO ✓</span>
+                                  ) : (
+                                    <span className="text-[#8E887F]">PENDENTE</span>
+                                  )}
+                                </div>
+                                <div className="grid grid-cols-3 items-center gap-2 text-center">
+                                  <div
+                                    className={`p-2.5 rounded-lg border ${
+                                      m.result === 'p1'
+                                        ? 'bg-[#3DDC97]/10 border-[#3DDC97]'
+                                        : 'bg-[#1B1B26] border-[#272735]'
+                                    }`}
+                                  >
+                                    <p className="font-bold text-sm text-[#F2EDE4] truncate">{p1?.nick || '---'}</p>
+                                  </div>
+                                  <div className="font-mono-tech text-xs text-[#8E887F] font-bold">VS</div>
+                                  <div
+                                    className={`p-2.5 rounded-lg border ${
+                                      m.result === 'p2'
+                                        ? 'bg-[#3DDC97]/10 border-[#3DDC97]'
+                                        : 'bg-[#1B1B26] border-[#272735]'
+                                    }`}
+                                  >
+                                    <p className="font-bold text-sm text-[#F2EDE4] truncate">
+                                      {m.isBye ? 'BYE (3 PTS)' : p2?.nick || '---'}
+                                    </p>
+                                  </div>
+                                </div>
+                                {!m.isBye && (
+                                  <div className="grid grid-cols-3 gap-2 font-mono-tech text-[11px] uppercase tracking-wider font-bold">
+                                    <button
+                                      onClick={() => reportMatchResult(roundIndex, m.id, 'p1')}
+                                      className={`py-2 rounded-md border transition-colors ${
+                                        m.result === 'p1'
+                                          ? 'bg-[#3DDC97] text-[#0A0A0F] border-[#3DDC97]'
+                                          : 'bg-[#1B1B26] border-[#272735] text-[#B8B3A8] hover:border-[#3DDC97]'
+                                      }`}
+                                    >
+                                      Vitória P1
+                                    </button>
+                                    <button
+                                      onClick={() => reportMatchResult(roundIndex, m.id, 'draw')}
+                                      className={`py-2 rounded-md border transition-colors ${
+                                        m.result === 'draw'
+                                          ? 'bg-[#E87A33] text-[#0A0A0F] border-[#E87A33]'
+                                          : 'bg-[#1B1B26] border-[#272735] text-[#B8B3A8] hover:border-[#E87A33]'
+                                      }`}
+                                    >
+                                      Empate
+                                    </button>
+                                    <button
+                                      onClick={() => reportMatchResult(roundIndex, m.id, 'p2')}
+                                      className={`py-2 rounded-md border transition-colors ${
+                                        m.result === 'p2'
+                                          ? 'bg-[#3DDC97] text-[#0A0A0F] border-[#3DDC97]'
+                                          : 'bg-[#1B1B26] border-[#272735] text-[#B8B3A8] hover:border-[#3DDC97]'
+                                      }`}
+                                    >
+                                      Vitória P2
+                                    </button>
+                                  </div>
+                                )}
                               </div>
-                              <div className="font-mono-tech text-xs text-[#8E887F] font-bold">VS</div>
-                              <div
-                                className={`p-2.5 rounded-lg border ${
-                                  m.result === 'p2'
-                                    ? 'bg-[#3DDC97]/10 border-[#3DDC97]'
-                                    : 'bg-[#1B1B26] border-[#272735]'
-                                }`}
-                              >
-                                <p className="font-bold text-sm text-[#F2EDE4] truncate">
-                                  {m.isBye ? 'BYE (3 PTS)' : p2?.nick || '---'}
-                                </p>
-                              </div>
-                            </div>
-                            {!m.isBye && (
-                              <div className="grid grid-cols-3 gap-2 font-mono-tech text-[11px] uppercase tracking-wider font-bold">
-                                <button
-                                  onClick={() => reportMatchResult(activeTournament.currentRoundIndex, m.id, 'p1')}
-                                  className={`py-2 rounded-md border transition-colors ${
-                                    m.result === 'p1'
-                                      ? 'bg-[#3DDC97] text-[#0A0A0F] border-[#3DDC97]'
-                                      : 'bg-[#1B1B26] border-[#272735] text-[#B8B3A8] hover:border-[#3DDC97]'
-                                  }`}
-                                >
-                                  Vitória P1
-                                </button>
-                                <button
-                                  onClick={() => reportMatchResult(activeTournament.currentRoundIndex, m.id, 'draw')}
-                                  className={`py-2 rounded-md border transition-colors ${
-                                    m.result === 'draw'
-                                      ? 'bg-[#E87A33] text-[#0A0A0F] border-[#E87A33]'
-                                      : 'bg-[#1B1B26] border-[#272735] text-[#B8B3A8] hover:border-[#E87A33]'
-                                  }`}
-                                >
-                                  Empate
-                                </button>
-                                <button
-                                  onClick={() => reportMatchResult(activeTournament.currentRoundIndex, m.id, 'p2')}
-                                  className={`py-2 rounded-md border transition-colors ${
-                                    m.result === 'p2'
-                                      ? 'bg-[#3DDC97] text-[#0A0A0F] border-[#3DDC97]'
-                                      : 'bg-[#1B1B26] border-[#272735] text-[#B8B3A8] hover:border-[#3DDC97]'
-                                  }`}
-                                >
-                                  Vitória P2
-                                </button>
-                              </div>
-                            )}
+                            );
+                          })}
                           </div>
                         );
-                      })}
-                    </div>
+                      })()
+                    )}
                   </>
                 )}
               </div>
