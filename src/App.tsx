@@ -130,6 +130,9 @@ const calculateStandings = (players = [], rounds = []) => {
       draws: 0,
       losses: 0,
       byes: 0,
+      played: 0,
+      remaining: 0,
+      totalMatches: 0,
       points: 0,
       opponents: [],
       matchWinPct: 0,
@@ -139,9 +142,17 @@ const calculateStandings = (players = [], rounds = []) => {
 
   rounds.forEach((round) => {
     round.matches.forEach((m) => {
-      if (!m.result) return;
       const p1 = statsMap[m.p1Id];
       const p2 = m.p2Id ? statsMap[m.p2Id] : null;
+      if (p1) p1.totalMatches += 1;
+      if (p2) p2.totalMatches += 1;
+      if (!m.result) {
+        if (p1) p1.remaining += 1;
+        if (p2) p2.remaining += 1;
+        return;
+      }
+      if (p1) p1.played += 1;
+      if (p2) p2.played += 1;
       if (m.isBye && p1) {
         p1.wins += 1;
         p1.byes += 1;
@@ -370,6 +381,7 @@ export default function App() {
   const [newPlayerDecks, setNewPlayerDecks] = useState([{ leader: OPTCG_LEADERS[0].name, code: '' }]);
   const [reportViewMode, setReportViewMode] = useState('round'); // 'round' | 'player'
   const [selectedReportPlayerId, setSelectedReportPlayerId] = useState('');
+  const [selectedReportOpponentId, setSelectedReportOpponentId] = useState(''); // '' = todos os oponentes
   const [reportPlayerSearch, setReportPlayerSearch] = useState('');
   const [reportMatchFilter, setReportMatchFilter] = useState('all'); // 'all' | 'pending' | 'done'
 
@@ -480,17 +492,25 @@ export default function App() {
     return `${m}:${s}`;
   };
 
-  // Mantém o jogador selecionado no filtro "Por Jogador" sempre válido
+  // Mantém os jogadores selecionados no filtro "Por Jogador" sempre válidos
   useEffect(() => {
     if (!activeTournament || activeTournament.players.length === 0) {
       setSelectedReportPlayerId('');
+      setSelectedReportOpponentId('');
       return;
     }
     const exists = activeTournament.players.some((p) => String(p.id) === String(selectedReportPlayerId));
     if (!exists) {
       setSelectedReportPlayerId(String(activeTournament.players[0].id));
     }
-  }, [activeTournament?.id, activeTournament?.players, selectedReportPlayerId]);
+    if (
+      selectedReportOpponentId &&
+      (String(selectedReportOpponentId) === String(selectedReportPlayerId) ||
+        !activeTournament.players.some((p) => String(p.id) === String(selectedReportOpponentId)))
+    ) {
+      setSelectedReportOpponentId('');
+    }
+  }, [activeTournament?.id, activeTournament?.players, selectedReportPlayerId, selectedReportOpponentId]);
 
   const updateActiveTournament = (updater) => {
     setTournaments((prev) =>
@@ -856,7 +876,7 @@ export default function App() {
   };
 
   // Gerar e compartilhar imagem da tabela de classificação (Canvas nativo, zero dependências)
-  const handleShareStandingsImage = async () => {
+  const handleShareStandingsImage = () => {
     if (!activeTournament || standings.length === 0) {
       showToast('Não há jogadores na classificação para gerar imagem.', 'error');
       return;
@@ -923,7 +943,8 @@ export default function App() {
     ctx.fillText('POS', pad + 36, thY + 29);
     ctx.fillText('JOGADOR', pad + 120, thY + 29);
     ctx.textAlign = 'center';
-    ctx.fillText('PTS', width - 320, thY + 29);
+    ctx.fillText('PTS', width - 410, thY + 29);
+    ctx.fillText('J / F', width - 310, thY + 29);
     ctx.fillText('V - E - D', width - 205, thY + 29);
     ctx.fillText('OMW%', width - 95, thY + 29);
     ctx.textAlign = 'left';
@@ -996,11 +1017,15 @@ export default function App() {
       ctx.font = '400 13px "Space Grotesk", sans-serif';
       ctx.fillText(s.name, pad + 120, y + 46);
 
-      // Pontos, V-E-D, OMW%
+      // Pontos, J/F, V-E-D, OMW%
       ctx.textAlign = 'center';
       ctx.fillStyle = '#E87A33';
       ctx.font = 'bold 20px "JetBrains Mono", monospace';
-      ctx.fillText(String(s.points), width - 320, y + 35);
+      ctx.fillText(String(s.points), width - 410, y + 35);
+
+      ctx.fillStyle = '#F2EDE4';
+      ctx.font = '600 15px "JetBrains Mono", monospace';
+      ctx.fillText(`${s.played} / ${s.remaining}`, width - 310, y + 35);
 
       ctx.fillStyle = '#B8B3A8';
       ctx.font = '600 16px "JetBrains Mono", monospace';
@@ -1026,28 +1051,13 @@ export default function App() {
       .replace(/[^a-z0-9]+/g, '-');
     const fileName = `tabela-${safeName}.png`;
 
-    canvas.toBlob(async (blob) => {
+    canvas.toBlob((blob) => {
       if (!blob) {
         showToast('Erro ao gerar imagem da tabela.', 'error');
         return;
       }
 
-      const file = new File([blob], fileName, { type: 'image/png' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({
-            title: `Classificação — ${activeTournament.config.name}`,
-            text: `Confira a tabela atualizada de ${activeTournament.config.name}!`,
-            files: [file]
-          });
-          showToast('Imagem compartilhada!', 'success');
-          return;
-        } catch (err) {
-          if (err && err.name === 'AbortError') return;
-        }
-      }
-
-      // Fallback: download direto da imagem PNG
+      // Download direto e automático da imagem PNG
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -1875,17 +1885,35 @@ export default function App() {
                                 className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#1B1B26] border border-[#3A3A4D] text-sm text-[#F2EDE4] placeholder:text-[#8E887F]"
                               />
                             </div>
-                            <select
-                              value={selectedReportPlayerId}
-                              onChange={(e) => setSelectedReportPlayerId(e.target.value)}
-                              className="md:w-72 px-3 py-2 rounded-lg bg-[#1B1B26] border border-[#3A3A4D] text-sm text-[#F2EDE4]"
-                            >
-                              {activeTournament.players.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.nick} ({p.name})
-                                </option>
-                              ))}
-                            </select>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <select
+                                value={selectedReportPlayerId}
+                                onChange={(e) => setSelectedReportPlayerId(e.target.value)}
+                                className="sm:w-56 px-3 py-2 rounded-lg bg-[#1B1B26] border border-[#CC5500]/60 text-sm text-[#F2EDE4]"
+                                title="Jogador 1"
+                              >
+                                {activeTournament.players.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    J1: {p.nick}
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                value={selectedReportOpponentId}
+                                onChange={(e) => setSelectedReportOpponentId(e.target.value)}
+                                className="sm:w-56 px-3 py-2 rounded-lg bg-[#1B1B26] border border-[#3A3A4D] text-sm text-[#F2EDE4]"
+                                title="Oponente (Jogador 2)"
+                              >
+                                <option value="">VS: Todos os oponentes</option>
+                                {activeTournament.players
+                                  .filter((p) => String(p.id) !== String(selectedReportPlayerId || activeTournament.players[0]?.id || ''))
+                                  .map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      VS: {p.nick}
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
                           </div>
 
                           <div className="flex gap-2 overflow-x-auto pb-1">
@@ -2026,13 +2054,19 @@ export default function App() {
                         const standingIdx = standings.findIndex((s) => String(s.id) === targetId);
                         const selectedStanding = standingIdx >= 0 ? standings[standingIdx] : null;
 
+                        const oppId = selectedReportOpponentId ? String(selectedReportOpponentId) : '';
+                        const selectedOpponent = oppId
+                          ? activeTournament.players.find((p) => String(p.id) === oppId)
+                          : null;
+
                         const allPlayerMatches = activeTournament.rounds.flatMap((r, rIdx) =>
                           r.matches
-                            .filter(
-                              (m) =>
-                                String(m.p1Id) === targetId ||
-                                (m.p2Id && String(m.p2Id) === targetId)
-                            )
+                            .filter((m) => {
+                              const hasP1 = String(m.p1Id) === targetId || (m.p2Id && String(m.p2Id) === targetId);
+                              if (!hasP1) return false;
+                              if (!oppId) return true;
+                              return String(m.p1Id) === oppId || (m.p2Id && String(m.p2Id) === oppId);
+                            })
                             .map((m) => ({ match: m, roundNumber: r.number, roundIndex: rIdx }))
                         );
 
@@ -2054,9 +2088,22 @@ export default function App() {
                                     {standingIdx >= 0 ? `${standingIdx + 1}º` : '--'}
                                   </div>
                                   <div>
-                                    <h3 className="text-lg font-bold text-[#F2EDE4] leading-tight">
-                                      {selectedPlayer.nick}{' '}
-                                      <span className="text-xs font-normal text-[#8E887F]">({selectedPlayer.name})</span>
+                                    <h3 className="text-lg font-bold text-[#F2EDE4] leading-tight flex flex-wrap items-center gap-2">
+                                      <span>{selectedPlayer.nick}</span>
+                                      {selectedOpponent ? (
+                                        <>
+                                          <span className="font-mono-tech text-xs text-[#CC5500]">VS</span>
+                                          <span className="text-[#FF9A5C]">{selectedOpponent.nick}</span>
+                                          <button
+                                            onClick={() => setSelectedReportOpponentId('')}
+                                            className="font-mono-tech text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#1B1B26] border border-[#3A3A4D] text-[#B8B3A8] hover:text-[#F2EDE4] hover:border-[#CC5500]"
+                                          >
+                                            Limpar VS ×
+                                          </button>
+                                        </>
+                                      ) : (
+                                        <span className="text-xs font-normal text-[#8E887F]">({selectedPlayer.name})</span>
+                                      )}
                                     </h3>
                                     <p className="font-mono-tech text-xs text-[#B8B3A8]">
                                       {selectedStanding
@@ -2091,7 +2138,9 @@ export default function App() {
                             {filteredMatches.length === 0 ? (
                               <div className="p-10 rounded-xl bg-[#12121A] border border-dashed border-[#3A3A4D] text-center font-mono-tech text-xs uppercase tracking-wider text-[#8E887F]">
                                 {allPlayerMatches.length === 0
-                                  ? 'Nenhuma partida encontrada para este jogador nas rodadas geradas.'
+                                  ? selectedOpponent
+                                    ? `Nenhuma partida entre ${selectedPlayer?.nick || 'J1'} e ${selectedOpponent.nick} nas rodadas geradas.`
+                                    : 'Nenhuma partida encontrada para este jogador nas rodadas geradas.'
                                   : 'Nenhuma partida neste filtro.'}
                               </div>
                             ) : (
@@ -2223,6 +2272,7 @@ export default function App() {
                       <th className="py-3 px-3">POS</th>
                       <th className="py-3 px-3">JOGADOR</th>
                       <th className="py-3 px-3 text-center">PTS</th>
+                      <th className="py-3 px-3 text-center">JOGOS (J / F)</th>
                       <th className="py-3 px-3 text-center">V - E - D</th>
                       <th className="py-3 px-3 text-center">OMW%</th>
                     </tr>
@@ -2262,6 +2312,13 @@ export default function App() {
                           </td>
                           <td className="py-3 px-3 text-center font-mono-tech font-bold text-[#E87A33] text-base">
                             {s.points}
+                          </td>
+                          <td className="py-3 px-3 text-center font-mono-tech text-xs">
+                            <span className="text-[#3DDC97] font-bold">{s.played}</span>
+                            <span className="text-[#8E887F]"> / </span>
+                            <span className={s.remaining > 0 ? 'text-[#FF9A5C] font-bold' : 'text-[#8E887F]'}>
+                              {s.remaining}
+                            </span>
                           </td>
                           <td className="py-3 px-3 text-center font-mono-tech text-[#B8B3A8]">
                             {s.wins} - {s.draws} - {s.losses}
