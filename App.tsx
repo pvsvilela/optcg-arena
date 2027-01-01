@@ -27,7 +27,8 @@ import {
   Calendar,
   MapPin,
   Share2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Search
 } from 'lucide-react';
 
 const STORAGE_KEY = 'optcg_arena_space_black_v4';
@@ -483,9 +484,9 @@ export default function App() {
       setSelectedReportPlayerId('');
       return;
     }
-    const exists = activeTournament.players.some((p) => p.id === selectedReportPlayerId);
+    const exists = activeTournament.players.some((p) => String(p.id) === String(selectedReportPlayerId));
     if (!exists) {
-      setSelectedReportPlayerId(activeTournament.players[0].id);
+      setSelectedReportPlayerId(String(activeTournament.players[0].id));
     }
   }, [activeTournament?.id, activeTournament?.players, selectedReportPlayerId]);
 
@@ -1560,19 +1561,19 @@ export default function App() {
 
             <div className="flex overflow-x-auto gap-2 border-b border-[#272735] pb-3">
               {[
-                { id: 'players', label: `Jogadores & Decks (${activeTournament.players.length})`, icon: Users },
-                { id: 'rounds', label: `Rodadas (${activeTournament.rounds.length})`, icon: Swords },
-                { id: 'standings', label: 'Classificação', icon: ScrollText },
-                { id: 'bracket', label: 'Chaveamento / Bracket', icon: Trophy }
+                { id: 'players', label: `Jogadores & Decks (${activeTournament.players.length})`, icon: Users, onClick: () => setManageTab('players'), active: manageTab === 'players' },
+                { id: 'rounds', label: `Rodadas (${activeTournament.rounds.length})`, icon: Swords, onClick: () => { setManageTab('rounds'); setReportViewMode('round'); }, active: manageTab === 'rounds' && reportViewMode === 'round' },
+                { id: 'rounds_player', label: 'Reportar por Jogador', icon: Search, onClick: () => { setManageTab('rounds'); setReportViewMode('player'); }, active: manageTab === 'rounds' && reportViewMode === 'player' },
+                { id: 'standings', label: 'Classificação', icon: ScrollText, onClick: () => setManageTab('standings'), active: manageTab === 'standings' },
+                { id: 'bracket', label: 'Chaveamento / Bracket', icon: Trophy, onClick: () => setManageTab('bracket'), active: manageTab === 'bracket' }
               ].map((tab) => {
                 const Icon = tab.icon;
-                const active = manageTab === tab.id;
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => setManageTab(tab.id)}
+                    onClick={tab.onClick}
                     className={`flex items-center gap-2 px-4 py-2 rounded-md font-mono-tech text-xs font-semibold uppercase tracking-wider whitespace-nowrap border transition-colors ${
-                      active
+                      tab.active
                         ? 'bg-[#1B1B26] text-[#F2EDE4] border-[#CC5500]'
                         : 'bg-[#12121A] text-[#8E887F] border-[#272735] hover:text-[#F2EDE4] hover:border-[#3A3A4D]'
                     }`}
@@ -1957,18 +1958,27 @@ export default function App() {
                         })}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {activeTournament.rounds
-                          .flatMap((r, rIdx) =>
-                            r.matches
-                              .filter(
-                                (m) =>
-                                  m.p1Id === selectedReportPlayerId ||
-                                  m.p2Id === selectedReportPlayerId
-                              )
-                              .map((m) => ({ match: m, roundNumber: r.number, roundIndex: rIdx }))
-                          )
-                          .map(({ match: m, roundNumber, roundIndex }) => {
+                      (() => {
+                        const targetId = String(selectedReportPlayerId || activeTournament.players[0]?.id || '');
+                        const playerMatches = activeTournament.rounds.flatMap((r, rIdx) =>
+                          r.matches
+                            .filter(
+                              (m) =>
+                                String(m.p1Id) === targetId ||
+                                (m.p2Id && String(m.p2Id) === targetId)
+                            )
+                            .map((m) => ({ match: m, roundNumber: r.number, roundIndex: rIdx }))
+                        );
+                        if (playerMatches.length === 0) {
+                          return (
+                            <div className="p-10 rounded-xl bg-[#12121A] border border-dashed border-[#3A3A4D] text-center font-mono-tech text-xs uppercase tracking-wider text-[#8E887F]">
+                              Nenhuma partida encontrada para este jogador nas rodadas geradas.
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {playerMatches.map(({ match: m, roundNumber, roundIndex }) => {
                             const p1 = getPlayer(m.p1Id);
                             const p2 = m.p2Id ? getPlayer(m.p2Id) : null;
                             return (
@@ -2046,7 +2056,9 @@ export default function App() {
                               </div>
                             );
                           })}
-                      </div>
+                          </div>
+                        );
+                      })()
                     )}
                   </>
                 )}
